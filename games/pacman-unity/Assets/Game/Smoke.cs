@@ -41,11 +41,17 @@ public sealed partial class PearlDrift
         yield return null;
         Tap(Key.F1); yield return null; Release(); yield return null;
         if (mode!=Mode.Study) throw new Exception("Study menu");
-        Shot("study");
         capture=true; subject="QA";
+        string test=Environment.GetEnvironmentVariable("REEF_BRIDGE") ?? "";
+        mock=test.Contains("mock");
+        video=test.Contains("obs");
+        Shot("study");
+        yield return null;
         Tap(Key.Enter); yield return null; Release(); yield return null;
         Tap(Key.Enter); yield return null; Release(); yield return null;
+        while (mode==Mode.Connecting) yield return null;
         if(mode!=Mode.Dive || session==null) throw new Exception("No session");
+        float start=Time.realtimeSinceStartup;
         string dir=session.DirectoryPath;
         for (int f=0;f<248;f++)
         {
@@ -62,12 +68,22 @@ public sealed partial class PearlDrift
                 case 133: Tap(Key.Space); break;
                 case 138:
                     if (mode!=Mode.Pause) throw new Exception("Pause");
-                    Shot("pause"); break;
+                    Shot("pause");
+                    if (test=="mock-abort")
+                    {
+                        File.WriteAllText(Path.Combine(path,"session.txt"),dir);
+                        Application.Quit();
+                        yield break;
+                    }
+                    if (mock || video)
+                        while (Time.realtimeSinceStartup-start<5.4f && mode==Mode.Pause) yield return null;
+                    break;
                 case 147: Tap(Key.Space); break;
                 case 170: Tap(Key.W); break;
                 case 186: Tap(Key.C); break;
                 case 222: Tap(Key.F2); break;
                 case 225:
+                    while (mode==Mode.Closing) yield return null;
                     if (saved!=dir || game.Score==0) throw new Exception("No score or export");
                     Shot("end"); break;
                 case 227: Tap(Key.R); break;

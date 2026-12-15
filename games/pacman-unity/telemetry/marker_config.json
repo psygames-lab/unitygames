@@ -1,0 +1,18 @@
+{
+  "game_name": "pacman-unity",
+  "catalog_id": "pearl-drift",
+  "catalog_version": "1.0.0",
+  "rules": [
+    {"id":"start","code":241,"match":{"event_type":"media","event_tag":"sync_pulse","payload.label":"start"}},
+    {"id":"round_start","code":10,"match":{"event_type":"gameplay","event_tag":"round_start"}},
+    {"id":"pause","code":11,"match":{"event_type":"gameplay","event_tag":"pause"}},
+    {"id":"resume","code":12,"match":{"event_type":"gameplay","event_tag":"resume"}},
+    {"id":"star","code":20,"match":{"event_type":"gameplay","event_tag":"star"}},
+    {"id":"disarmed","code":21,"match":{"event_type":"gameplay","event_tag":"disarmed"}},
+    {"id":"collision","code":22,"match":{"event_type":"gameplay","event_tag":"collision"}},
+    {"id":"sonar","code":23,"match":{"event_type":"gameplay","event_tag":"sonar"}},
+    {"id":"reef_clear","code":40,"match":{"event_type":"gameplay","event_tag":"reef_clear"}},
+    {"id":"score","code":41,"match":{"event_type":"gameplay","event_tag":"score"}},
+    {"id":"end","code":242,"match":{"event_type":"media","event_tag":"sync_pulse","payload.label":"end"}}
+  ]
+}

@@ -30,6 +30,15 @@ public static class ReefChecks
             interrupted.BeginBlock();
             Debug.Log("ABORT_CHECK "+interrupted.DirectoryPath);
         }
+        using (var editor=new PsySession("editor","test",root:path))
+        {
+            bool refused=false;
+            try { editor.OpenBridge(false,true); }
+            catch (InvalidOperationException e) { refused=e.Message=="window_missing"; }
+            Check(refused && editor.BridgeState==BridgeState.Interrupted,"Editor capture must be refused");
+            editor.End();
+            Debug.Log("EDITOR_REFUSED "+editor.DirectoryPath);
+        }
 
         var g=new Dive();
         for (int life=3;life>0;life--)

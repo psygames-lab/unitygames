@@ -1,4 +1,5 @@
 using System;
+using System.IO;
 using PsyGamesLab.PsyUnity;
 using UnityEngine;
 using UnityEngine.InputSystem;
@@ -7,7 +8,7 @@ using UnityEngine.Rendering.Universal;
 
 public sealed partial class PearlDrift : MonoBehaviour
 {
-    enum Mode { Port, Study, Dive, Pause, Change, Finish, Replay }
+    enum Mode { Port, Study, Connecting, Dive, Pause, Change, Closing, Finish, Replay }
     Mode mode;
     Dive game = new Dive();
     Crew crew;
@@ -16,6 +17,9 @@ public sealed partial class PearlDrift : MonoBehaviour
     DepthOfField depth;
     PsySession session;
     bool capture, chase, ping, lost, won;
+    bool mock, video, background;
+    string endReason;
+    float cueUntil;
     string subject = "pilot", saved, problem;
     int turn;
     float seconds, banner, rumble;
@@ -71,28 +75,69 @@ public sealed partial class PearlDrift : MonoBehaviour
         game = new Dive { Event = Feedback };
         turn=0; ping=false; lost=won=false; problem=null; saved=null;
         banner=0;
+        cueUntil=0;
+        background=Application.runInBackground;
         if (capture)
         {
             try
             {
-                session=new PsySession("pacman-unity",subject.Trim(),"pearl-drift",
+                string root=null;
+#if REEF_SMOKE
+                root=Environment.GetEnvironmentVariable("REEF_OUTPUT");
+#endif
+                session=new PsySession("pacman-unity",subject.Trim(),"pearl-drift",root,
                     initialState:game.State(),stepUsec:1000000.0/60,seed:0,
-                    stateSchema:"pearl-drift/1",inputMap:"helm/1");
-                session.BeginBlock();
-                session.BeginEpisode();
-                session.Log("gameplay","round_start",new { reef=1, chase });
+                    stateSchema:"pearl-drift/1",inputMap:"helm/1",
+                    catalogId:"pearl-drift",catalogVersion:"1.0.0");
+                if (mock || video)
+                {
+                    Application.runInBackground=true;
+                    mode=Mode.Connecting;
+                    string exe=Path.GetFullPath(Path.Combine(Application.dataPath,Application.isEditor ?
+                        "../../../../psybridge/dist/PsyBridge/PsyBridge.exe" : "../PsyBridge/PsyBridge.exe"));
+                    session.OpenBridge(mock,video,exe);
+                    return;
+                }
+                BeginDive();
             }
             catch(Exception e) { RecordingError(e); return; }
         }
+        else BeginDive();
+    }
+
+    void BeginDive()
+    {
+        session?.BeginBlock();
+        session?.BeginEpisode();
+        session?.Log("gameplay","round_start",new { reef=1, chase },10);
         mode=Mode.Dive;
         sound.Play("start");
+    }
+
+    void UpdateBridge()
+    {
+        var state=session.PollBridge();
+        if (mode==Mode.Connecting && state==BridgeState.Ready)
+        {
+            cueUntil=Time.realtimeSinceStartup+.55f;
+            BeginDive();
+        }
+        else if (mode==Mode.Closing && state==BridgeState.Closed) SaveResult(endReason);
     }
 
     void RecordingError(Exception e)
     {
         Debug.LogException(e);
-        problem="Recording failed. Check free space and folder permissions.";
+        problem=e.Message switch {
+            "bridge_missing"=>"请打开新版 PsyBridge Desktop 或检查游戏目录中的 PsyBridge",
+            "window_missing"=>"请使用独立游戏窗口，保持可见且标题唯一",
+            "obs_busy" or "busy"=>"OBS 或 PsyBridge 忙，请先结束其他输出并退出工作室模式",
+            "obs_audio"=>"请在 OBS 中静音全局桌面音频和麦克风",
+            "device_open_failed"=>"请检查 OBS WebSocket、游戏窗口和输出目录",
+            _=>"采集中断   /   "+(e.Message.Length>48?e.Message.Substring(0,48):e.Message)
+        };
         try { session?.Dispose(); } catch (Exception close) { Debug.LogException(close); }
+        Application.runInBackground=background;
         session=null;
         mode=Mode.Finish;
     }
@@ -105,12 +150,27 @@ public sealed partial class PearlDrift : MonoBehaviour
         if (session==null) return;
         try
         {
-            session.Log("gameplay","score",new { game.Score, game.Lives, game.Reef });
-            session.End(why);
-            if (session.Tick>0 && why!="interrupted") saved=session.DirectoryPath;
-            session=null;
+            session.Log("gameplay","score",new { game.Score, game.Lives, game.Reef },41);
+            if (session.BridgeState==BridgeState.Ready)
+            {
+                session.CloseBridge();
+                endReason=why;
+                mode=Mode.Closing;
+                sound.Play("pause");
+                return;
+            }
+            SaveResult(why);
         }
         catch(Exception e) { RecordingError(e); }
+    }
+
+    void SaveResult(string why)
+    {
+        session.End(why);
+        if (session.Tick>0) saved=session.DirectoryPath;
+        session=null;
+        Application.runInBackground=background;
+        mode=Mode.Finish;
     }
 
     void Feedback(string tag,int value)
@@ -118,7 +178,9 @@ public sealed partial class PearlDrift : MonoBehaviour
         sound.Play(tag);
         if (tag!="sonar") crew.Splash(game.Pilot,tag!="pearl");
         session?.Log("gameplay",tag,new { value, tick=session.Tick+1, score=game.Score,
-            lives=game.Lives, col=game.Pilot.Col, row=game.Pilot.Row });
+            lives=game.Lives, col=game.Pilot.Col, row=game.Pilot.Row }, tag switch {
+                "star"=>20, "disarmed"=>21, "collision"=>22, "sonar"=>23, "reef_clear"=>40, _=>0
+            });
         if (tag=="pearl") return;
         if (tag=="star") Flash("STAR SHIELD   /   DOUBLE PEARLS");
         if (tag=="sonar") Flash(value==0 ? "SONAR   /   CLEAR" : "SONAR   /   STUN  x"+value);
@@ -147,7 +209,7 @@ public sealed partial class PearlDrift : MonoBehaviour
         turn=0; ping=false;
         StopMotor();
         sound.Play("pause");
-        try { session?.Log("gameplay",mode==Mode.Pause ? "pause" : "resume"); }
+        try { session?.Log("gameplay",mode==Mode.Pause ? "pause" : "resume",markerCode:mode==Mode.Pause ? 11 : 12); }
         catch (Exception e) { RecordingError(e); }
     }
 
@@ -160,7 +222,12 @@ public sealed partial class PearlDrift : MonoBehaviour
     void OnDisable()
     {
         StopMotor();
-        if (session!=null) Finish("interrupted");
+        if (session!=null)
+        {
+            session.Dispose();
+            session=null;
+            Application.runInBackground=background;
+        }
     }
 
     void Return()
@@ -179,6 +246,24 @@ public sealed partial class PearlDrift : MonoBehaviour
         bool confirm=k?.enterKey.wasPressedThisFrame==true || pad?.buttonSouth.wasPressedThisFrame==true;
         bool back=k?.escapeKey.wasPressedThisFrame==true || pad?.buttonEast.wasPressedThisFrame==true;
         bool space=k?.spaceKey.wasPressedThisFrame==true || pad?.startButton.wasPressedThisFrame==true;
+        if (session!=null && session.BridgeState!=BridgeState.Off)
+        {
+            bool waiting=mode==Mode.Connecting || mode==Mode.Closing;
+            try
+            {
+                if (mode==Mode.Connecting && back)
+                {
+                    session.Dispose();
+                    session=null;
+                    Application.runInBackground=background;
+                    mode=Mode.Port;
+                    return;
+                }
+                UpdateBridge();
+            }
+            catch (Exception e) { RecordingError(e); return; }
+            if (waiting) return;
+        }
         if (mode==Mode.Study)
         {
             if (back || confirm) { if (string.IsNullOrWhiteSpace(subject)) subject="pilot"; mode=Mode.Port; }
@@ -245,7 +330,7 @@ public sealed partial class PearlDrift : MonoBehaviour
         try
         {
             session?.BeginEpisode();
-            session?.Log("gameplay","round_start",new { reef=game.Reef+1, chase });
+            session?.Log("gameplay","round_start",new { reef=game.Reef+1, chase },10);
             mode=Mode.Dive;
         }
         catch (Exception e) { RecordingError(e); }

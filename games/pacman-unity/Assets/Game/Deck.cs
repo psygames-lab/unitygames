@@ -78,21 +78,32 @@ public sealed partial class PearlDrift
                 Label("收集全部珍珠。用声呐定住追兵，海星护盾可反击。",x,y+352,18,Dim);
                 if (Button("PLAY     /     ENTER",x,y+418,305,true)) Play();
                 if (Button("F1    STUDY",x+318,y+418,165)) mode=Mode.Study;
-                Label(capture ? "本地采集已开启   /   "+subject : "自由游玩   /   不记录行为数据",x,y+505,17,capture?Gold:Dim);
+                Label(capture ? "本地记录"+(mock?"  +  Mock":"")+(video?"  +  OBS 录像":"")+"   /   "+subject :
+                    "自由游玩   /   不记录行为数据",x,y+505,17,capture?Gold:Dim);
                 Label("WASD   转向      E   声呐      C   镜头      空格   暂停",x,y+580,17,Ice);
                 Label("M   音效      ESC   退出      支持手柄",x,y+615,16,Dim);
             }
             else
             {
-                Label("STUDY",x,y+99,59,Ice,true);
-                Label("经参与者同意后开启。记录本局操作、状态和得分。",x,y+190,19,Ice);
-                Label("数据保存在本机。请使用代号，不要填写真实姓名。",x,y+228,18,Dim);
-                Label("参与者代号",x,y+296,18,Mint);
+                Label("STUDY",x,y+86,53,Ice,true);
+                Label("征得同意后开启。操作、状态和得分保存在本机。",x,y+152,18,Ice);
+                Label("参与者代号   /   请勿填写真实姓名",x,y+207,17,Mint);
                 var field=new GUIStyle(GUI.skin.textField) {font=text,fontSize=22,alignment=TextAnchor.MiddleLeft};
-                subject=GUI.TextField(new Rect(x,y+324,334,47),subject,24,field);
-                if (Button(capture?"RECORD   ON":"RECORD   OFF",x,y+408,222,capture)) capture=!capture;
-                if (Button("FOLDER",x+238,y+408,150)) ShowFolder();
-                if (Button("DONE",x,y+508,198,true))
+                subject=GUI.TextField(new Rect(x,y+232,394,46),subject,24,field);
+                if (Button(capture?"RECORD   ON":"RECORD   OFF",x,y+304,222,capture))
+                {
+                    capture=!capture;
+                    if (!capture) mock=video=false;
+                }
+                if (Button("FOLDER",x+238,y+304,156)) ShowFolder();
+                if (capture)
+                {
+                    Label("PSYBRIDGE    /    可选模拟标记与游戏窗口录像",x,y+402,17,Mint);
+                    if (Button(mock?"MOCK   ON":"MOCK   OFF",x,y+426,190,mock)) mock=!mock;
+                    if (Button(video?"OBS   ON":"OBS   OFF",x+204,y+426,190,video)) video=!video;
+                    Label(video?"将录制游戏画面和应用声音。请保持窗口可见。":"Mock 仅模拟打标。OBS 关闭时不会录像。",x,y+515,17,video?Gold:Dim);
+                }
+                if (Button("DONE",x,y+561,198,true))
                 {
                     if(string.IsNullOrWhiteSpace(subject)) subject="pilot";
                     mode=Mode.Port;
@@ -110,13 +121,24 @@ public sealed partial class PearlDrift
         Label(game.Score.ToString("D6"),center-129,33,28,Ice,true);
         Label("LEFT",center+51,34,15,Dim,true);
         Label(game.Left.ToString("D3"),center+114,33,25,Ice,true);
-        if (session!=null) Label("REC",w-387,34,16,"FF827A",true);
+        if (session!=null && mode!=Mode.Connecting) Label(video?"OBS REC":mock?"MOCK":"REC",w-387,34,16,"FF827A",true);
         Label("HULL",w-263,34,15,Dim,true);
         for(int j=0;j<3;j++)
         {
             Panel(w-198+53*j,25,45,18,j<game.Lives ? Gold : "21445A");
             if(j<game.Lives) Panel(w-198+53*j,25,45,4,"FFF1B9");
         }
+        if (mode==Mode.Connecting || mode==Mode.Closing)
+        {
+            bool opening=mode==Mode.Connecting;
+            Panel(0,0,w,h,Navy,.76f);
+            Label(opening?"CONNECTING":"SAVING",center-320,h*.47f,42,Ice,true,640);
+            Label(opening?"等待 PsyBridge 就绪    /    ESC 取消":"正在核对回执并保存文件，请稍候",
+                center-320,h*.55f,19,Mint,false,640);
+            if (!opening) Panel(28,90,82,82,"FFFFFF");
+            return;
+        }
+        if (session!=null && Time.realtimeSinceStartup<cueUntil) Panel(28,90,82,82,"FFFFFF");
         Panel(0,h-64,w,64,Navy,.96f);
         if (mode==Mode.Replay)
         {
@@ -148,7 +170,7 @@ public sealed partial class PearlDrift
         Label(title,center-325,top+73,43,Ice,true,650);
         Label($"SCORE   {game.Score:D6}       /       REEF   0{game.Reef+1}",center-320,top+139,22,Gold,true,640);
         if (problem!=null) Label(problem,center-310,top+186,16,"FF827A",false,620);
-        else if (finish) Label(saved==null?"本局未保存":"记录已保存   /   R 核验并回放",center-300,top+187,17,Dim,false,600);
+        else if (finish) Label(saved==null?"本局未保存":(video?"录像已归档   /   ":"")+"记录已保存   /   R 核验并回放",center-300,top+187,17,Dim,false,600);
         else Label(mode==Mode.Pause?"M   "+(sound.Muted?"打开声音":"静音")+"       F2   结束本局":"按回车键前往下一片珊瑚礁",center-300,top+187,18,Dim,false,600);
         if (Button(finish?"PLAY AGAIN":mode==Mode.Pause?"RESUME":"NEXT REEF",center-271,top+241,217,true))
         {
